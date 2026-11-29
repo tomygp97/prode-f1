@@ -1,42 +1,60 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useMemo, useState } from "react"
 import { X, Search, Check } from "lucide-react"
-import { drivers, driverTeam, fullName, getDriver } from "@/lib/f1-data"
+import { Driver, findTeam, fullName, Team } from "@/lib/f1-data"
 import { DriverAvatar } from "./driver-avatar"
-import { cn } from "@/lib/utils"
+import { cn, displayColour, spreadTeamsByColour } from "@/lib/utils"
 
-export function DriverPicker({
-  open,
-  title,
-  value,
-  exclude = [],
-  onClose,
-  onSelect,
-}: {
+type DriverPickerProps = {
+  drivers: Driver[]
+  teams: Team[]
   open: boolean
   title: string
   value?: string
   exclude?: string[]
   onClose: () => void
   onSelect: (id: string) => void
-}) {
-  const [query, setQuery] = useState("")
+}
 
-  useEffect(() => {
-    if (open) setQuery("")
-  }, [open])
-
+// Cerrado no se monta: cada vez que se abre, el panel arranca de cero (buscador vacío)
+export function DriverPicker({ open, ...props }: DriverPickerProps) {
   if (!open) return null
+  return <DriverPickerSheet {...props} />
+}
 
-  const list = drivers.filter((d) => {
+function DriverPickerSheet({
+  drivers,
+  teams,
+  title,
+  value,
+  exclude = [],
+  onClose ,
+  onSelect,
+}: Omit<DriverPickerProps, "open">) {
+  const [query, setQuery] = useState("")
+  const orderedTeams = useMemo(() => spreadTeamsByColour(teams), [teams])
+  const teamOrderIndex = useMemo(
+  () => new Map(orderedTeams.map((t, i) => [t.id, i])),
+  [orderedTeams],
+  )
+
+  const list = (drivers ?? [])
+  .filter((d) => {
     if (exclude.includes(d.id)) return false
     const q = query.toLowerCase()
+    const team = findTeam(teams, d.teamId)
     return (
       fullName(d).toLowerCase().includes(q) ||
-      d.code.toLowerCase().includes(q) ||
-      driverTeam(d.id).name.toLowerCase().includes(q)
+      d.acronym.toLowerCase().includes(q) ||
+      (team?.name.toLowerCase().includes(q) ?? false)
     )
+  })
+  .sort((a, b) => {
+    const orderA = teamOrderIndex.get(a.teamId) ?? 999
+    const orderB = teamOrderIndex.get(b.teamId) ?? 999
+    if (orderA !== orderB) return orderA - orderB
+    return fullName(a).localeCompare(fullName(b))
   })
 
   return (
@@ -74,7 +92,9 @@ export function DriverPicker({
 
         <div className="flex-1 overflow-y-auto px-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           {list.map((d) => {
-            const team = driverTeam(d.id)
+            
+            const team = findTeam(teams, d.teamId)
+            const teamColour = team?.colour ?? "#666"
             const selected = value === d.id
             return (
               <button
@@ -89,13 +109,13 @@ export function DriverPicker({
                   selected && "bg-primary/10",
                 )}
               >
-                <DriverAvatar driver={d} />
+                <DriverAvatar driver={d} colour={teamColour} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">
-                    {d.flag} {fullName(d)}
+                    {fullName(d)}
                   </p>
-                  <p className="truncate text-xs" style={{ color: team.color }}>
-                    {team.name}
+                  <p className="truncate text-xs" style={{ color: displayColour(teamColour) }}>
+                    {team?.name}
                   </p>
                 </div>
                 {selected && <Check className="size-5 text-primary" />}
@@ -114,23 +134,32 @@ export function DriverPicker({
 }
 
 export function DriverSlot({
+  drivers,
+  teams,
   position,
   driverId,
   placeholder,
   onClick,
+  disabled = false,
 }: {
+  drivers: Driver[]
+  teams: Team[]
   position?: string
   driverId?: string
   placeholder: string
   onClick: () => void
+  disabled?: boolean
 }) {
-  const driver = driverId ? getDriver(driverId) : undefined
+  const driver = driverId ? drivers.find((d) => d.id === driverId) : undefined
+  const team = driver ? findTeam(teams, driver.teamId) : undefined
+  const teamColour = team?.colour ?? "#666"
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+        "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background",
         driver
           ? "border-border bg-background hover:bg-secondary"
           : "border-dashed border-border bg-background/40 hover:bg-secondary",
@@ -143,16 +172,11 @@ export function DriverSlot({
       )}
       {driver ? (
         <>
-          <DriverAvatar driver={driver} size="sm" />
+          <DriverAvatar driver={driver} size="sm" colour={teamColour} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">
-              {driver.flag} {fullName(driver)}
-            </p>
-            <p
-              className="truncate text-xs"
-              style={{ color: driverTeam(driver.id).color }}
-            >
-              {driverTeam(driver.id).name}
+            <p className="truncate text-sm font-semibold">{fullName(driver)}</p>
+            <p className="truncate text-xs" style={{ color: displayColour(teamColour) }}>
+              {team?.name ?? "—"}
             </p>
           </div>
         </>
