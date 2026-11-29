@@ -12,7 +12,24 @@ import {
   Check,
   Minus,
   Plus,
+  GripVertical,
 } from "lucide-react"
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core"
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+  arrayMove,
+  useSortable,
+} from "@dnd-kit/sortable"
+import { CSS } from "@dnd-kit/utilities"
 import { DriverPicker, DriverSlot } from "@/components/prode/driver-picker"
 import { nextGP, scoring } from "@/lib/f1-data"
 import { useNav } from "@/components/prode/nav-context"
@@ -51,6 +68,42 @@ function SectionCard({
   )
 }
 
+function SortableSlot({
+  id,
+  disabled,
+  children,
+}: {
+  id: string
+  disabled: boolean
+  children: React.ReactNode
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id, disabled })
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("flex items-center gap-1", isDragging && "relative z-10 opacity-70")}
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        disabled={disabled}
+        aria-label="Arrastrar para reordenar"
+        className={cn(
+          "shrink-0 touch-none p-1 text-muted-foreground",
+          disabled ? "invisible" : "cursor-grab active:cursor-grabbing",
+        )}
+      >
+        <GripVertical className="size-5" />
+      </button>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
 export function Predictions() {
   const { navigate } = useNav()
   const [pole, setPole] = useState<string | undefined>()
@@ -60,6 +113,21 @@ export function Predictions() {
   const [franco, setFranco] = useState<number | null>(null)
   const [picker, setPicker] = useState<PickerState>(null)
   const [saved, setSaved] = useState(false)
+
+  const sensors = useSensors(
+  useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+  )
+
+  const slotIds = top5.map((id, i) => id ?? `empty-${i}`)
+
+  function handleTop5DragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const from = slotIds.indexOf(String(active.id))
+    const to = slotIds.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    setTop5((prev) => arrayMove(prev, from, to))
+  }
 
   function handleSelect(id: string) {
     if (!picker) return
@@ -103,18 +171,27 @@ export function Predictions() {
       </SectionCard>
 
       {/* Top 5 */}
-      <SectionCard icon={ListOrdered} title="Top 5 Carrera" subtitle="No se pueden repetir pilotos.">
-        <div className="space-y-2">
-          {top5.map((id, i) => (
-            <DriverSlot
-              key={i}
-              position={`P${i + 1}`}
-              driverId={id}
-              placeholder={`Seleccionar P${i + 1}`}
-              onClick={() => setPicker({ kind: "top5", index: i })}
-            />
-          ))}
-        </div>
+      <SectionCard
+        icon={ListOrdered}
+        title="Top 5 Carrera"
+        subtitle="No se pueden repetir pilotos. Arrastrá para reordenar."
+      >
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleTop5DragEnd}>
+          <SortableContext items={slotIds} strategy={verticalListSortingStrategy}>
+            <div className="space-y-2">
+              {top5.map((id, i) => (
+                <SortableSlot key={slotIds[i]} id={slotIds[i]} disabled={!id}>
+                  <DriverSlot
+                    position={`P${i + 1}`}
+                    driverId={id}
+                    placeholder={`Seleccionar P${i + 1}`}
+                    onClick={() => setPicker({ kind: "top5", index: i })}
+                  />
+                </SortableSlot>
+              ))}
+            </div>
+          </SortableContext>
+        </DndContext>
       </SectionCard>
 
       {/* Safety Car */}
