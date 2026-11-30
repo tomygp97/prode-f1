@@ -4,6 +4,8 @@ import { SetStateAction, useMemo, useState } from "react"
 
 import { Prediction } from "@/lib/api/predictions"
 import { UserLeague } from "@/lib/api/leagues"
+import { arrayMove } from "@dnd-kit/sortable"
+
 
 type PickerState =
   | { kind: "pole" }
@@ -122,6 +124,18 @@ export function usePredictionForm({
     updateEdits((current) => ({ order: { ...current.order, [index]: null } }))
   }
 
+  function handleReorderOrder(from: number, to: number) {
+    const padded = Array.from({ length: maxPredictionSlots }, (_, i) => predictedOrder[i])
+    const moved = arrayMove(padded, from, to)
+
+    const order: Record<number, string | null> = {}
+    moved.forEach((driverId, i) => {
+      order[i] = driverId ?? null
+    })
+
+    updateEdits(() => ({ order }))
+  }
+
   function handleTrackedDriverPositionChange(
     driverId: string,
     position: number,
@@ -130,6 +144,7 @@ export function usePredictionForm({
       trackedPositions: { ...current.trackedPositions, [driverId]: position },
     }))
   }
+
 
   return {
     pole,
@@ -149,6 +164,7 @@ export function usePredictionForm({
 
     handleSelect,
     handleClearOrderSlot,
+    handleReorderOrder,
     handleTrackedDriverPositionChange,
   }
 }
