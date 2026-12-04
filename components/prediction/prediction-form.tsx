@@ -16,6 +16,17 @@ import {
   Loader2,
   AlertCircle,
 } from "lucide-react"
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core"
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
+import { SortableSlot } from "@/components/prode/sortable-slot"
 import { DriverPicker, DriverSlot } from "@/components/prode/driver-picker"
 import { TrackedDriverPrediction } from "@/components/prode/screens/tracked-driver-prediction"
 import { SectionCard } from "@/components/prode/section-card"
@@ -81,8 +92,26 @@ export function PredictionForm({
     setDnf,
     handleSelect,
     handleClearOrderSlot,
+    handleReorderOrder,
     handleTrackedDriverPositionChange,
   } = usePredictionForm({ raceId: race.id, leagues, predictions })
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+  )
+
+  // Un id por posición: el id del piloto, o uno propio si el slot está vacío
+  const orderSlots = Array.from({ length: maxPredictionSlots }, (_, i) => predictedOrder[i])
+  const slotIds = orderSlots.map((driverId, i) => driverId ?? `empty-${i}`)
+
+  function handleOrderDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const from = slotIds.indexOf(String(active.id))
+    const to = slotIds.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    handleReorderOrder(from, to)
+  }
 
   // Una predicción guardada antes puede tener pilotos que ya no corren esta fecha (reemplazos):
   // en pantalla se ven vacíos, así que tampoco se mandan (el back los rechazaría)
@@ -183,36 +212,46 @@ export function PredictionForm({
       </SectionCard>
 
       {/* Orden de Carrera */}
-      <SectionCard icon={ListOrdered} title="Orden de Carrera" subtitle="No se pueden repetir pilotos.">
-        <div className="space-y-2">
-          {Array.from({ length: maxPredictionSlots }).map((_, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <div className="flex-1">
-                <DriverSlot
-                  drivers={drivers}
-                  teams={teams}
-                  position={`P${i + 1}`}
-                  driverId={predictedOrder[i]}
-                  placeholder={`Seleccionar P${i + 1}`}
-                  disabled={readOnly}
-                  onClick={() => setPicker({ kind: "predictedOrder", index: i })}
-                />
-              </div>
-              {!readOnly && predictedOrder[i] && (
-                <button
-                  type="button"
-                  onClick={() => handleClearOrderSlot(i)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-secondary hover:text-primary"
-                  aria-label={`Quitar piloto de P${i + 1}`}
-                >
-                  <X className="size-4" />
-                </button>
-              )}
+      <SectionCard
+        icon={ListOrdered}
+        title="Orden de Carrera"
+        subtitle={readOnly ? "No se pueden repetir pilotos." : "No se pueden repetir pilotos. Arrastrá para reordenar."}
+      >
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleOrderDragEnd}>
+          <SortableContext items={slotIds} strategy={verticalListSortingStrategy}>
+            <div className="space-y-2">
+              {orderSlots.map((driverId, i) => (
+                <SortableSlot key={slotIds[i]} id={slotIds[i]} disabled={readOnly || !driverId}>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <DriverSlot
+                        drivers={drivers}
+                        teams={teams}
+                        position={`P${i + 1}`}
+                        driverId={driverId}
+                        placeholder={`Seleccionar P${i + 1}`}
+                        disabled={readOnly}
+                        onClick={() => setPicker({ kind: "predictedOrder", index: i })}
+                      />
+                    </div>
+                    {!readOnly && driverId && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearOrderSlot(i)}
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-secondary hover:text-primary"
+                        aria-label={`Quitar piloto de P${i + 1}`}
+                      >
+                        <X className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                </SortableSlot>
+              ))}
             </div>
-          ))}
-        </div>
+          </SortableContext>
+        </DndContext>
       </SectionCard>
-     
+          
 
       {/* Safety Car */}
       <SectionCard icon={ShieldAlert} title="Safety Car" subtitle="¿Habrá Safety Car durante la carrera?">
